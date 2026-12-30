@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -15,6 +16,7 @@ from fixture_builders import SIXTY_FPS_TIMES, _run, signalstats
 from lastencode.check_media import (
     Media,
     frame_values,
+    maximum_frame_step,
     nearest_frame_errors,
     on_screen_error,
     scan,
@@ -345,10 +347,96 @@ def test_dropped_frames_limits_and_subsequence() -> None:
     assert frame_values(source, timeline([0, 1, 2, 3, 4]), True)["valid"]
     assert frame_values(source, timeline([1.4, 2.4, 3.4, 4.4, 5.4]), True)["valid"]
     assert not frame_values(source, timeline([0, 1.005, 2, 3, 4]), True)["valid"]
+    rounded = timeline([0, 1.0015, 2, 3, 4])
+    assert frame_values(source, rounded, True)["valid"]
+    assert frame_values(source, rounded, True, cap=10)["valid"]
+    assert not frame_values(source, timeline([0, 1.005, 2, 3, 4]), True, cap=10)["valid"]
     assert not frame_values(source, timeline([0, 1.1, 2, 3, 4]), True)["valid"]
     assert not frame_values(source, timeline([0, 0.001, 1, 2, 3, 4]), True)["valid"]
     sparse = timeline([0, 0.1, 2.5, 3, 4])
     assert frame_values(sparse, timeline([0, 0.1, 2.5, 4]), True)["valid"]
+
+
+def ticks(count: int, tick: Callable[[int], int]) -> list[float]:
+    """Presentation times on a 1/90000 clock, rounded to microseconds as ffprobe prints them."""
+    return [round(tick(index) / 90000, 6) for index in range(count)]
+
+
+@pytest.mark.parametrize(
+    "times,step",
+    [
+        (ticks(100, lambda n: n * 3600), 25),
+        (ticks(100, lambda n: n * 3000), 30),
+        (ticks(100, lambda n: n * 3600 + n % 2), 24),
+        (ticks(100, lambda n: n * 3754 - n // 4), 23),
+        (ticks(100, lambda n: n * 3600 if n < 50 else 180000 + (n - 50) * 6000), 15),
+        ([0.0, 0.5, 1.0, 1.9, 2.8, 3.0], 1),
+        ([0.0, 0.5, 1.0, 3.5, 4.0, 4.5, 5.0, 5.5], 1),
+        ([0.0, 0.04, 0.08], 3),
+        ([0.0], 1),
+    ],
+    ids=["25", "30", "jitter", "23.976", "variable", "slow", "long-gap", "short", "single"],
+)
+def test_r10a_frame_step_keeps_every_gap_within_a_second(times: list[float], step: int) -> None:
+    assert maximum_frame_step(times) == step
+
+
+@pytest.mark.parametrize(
+    "ticks_per_frame,seconds",
+    [
+        ("N*3600+mod(N,2)", 10),
+        ("round(N*3753.75)", 10.4),
+        ("if(lt(N,150),N*3600,540000+(N-150)*6000)", 12.7),
+    ],
+    ids=["jitter", "23.976", "variable"],
+)
+@pytest.mark.needs_media
+def test_r10a_uneven_still_source_passes_full_gate(
+    tmp_path: Path, fast_presets: Path, ticks_per_frame: str, seconds: float
+) -> None:
+    source = tmp_path / "in" / "still.mp4"
+    source.parent.mkdir()
+    _run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=gray:s=320x180:r=25:d=10",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=d={seconds}",
+            "-vf",
+            f"settb=1/90000,setpts='{ticks_per_frame}'",
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base",
+            "1/90000",
+            "-video_track_timescale",
+            "90000",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            str(source),
+        ]
+    )
+    record = convert(
+        source,
+        tmp_path / "out",
+        fast_presets,
+        category="webinar",
+        target="desktop",
+        force_smaller=True,
+    )
+    completed(record)
+    assert record["frame_rate_cap"] is None
+    times = scan(Path(record["output_path"])).times
+    assert max(b - a for a, b in zip(times, times[1:], strict=False)) <= 1.000002
+    assert record["dropped_frame_share"] > 0.9
 
 
 def test_r10b_capped_output_below_window_minimum_fails() -> None:

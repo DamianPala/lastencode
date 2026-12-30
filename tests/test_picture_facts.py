@@ -318,7 +318,7 @@ def test_R35_packet_rate_and_R18_VFR_decode_regression(tmp_path: Path) -> None:
         "scale_short_side": 0,
         "bit_depth": 10,
     }
-    assert "mpdecimate=max=29" in video_filters(video_stream(info), settings)
+    assert "mpdecimate=max=28" in video_filters(video_stream(info), settings)
     assert info["frame_rate_mode"] == "variable"
 
 

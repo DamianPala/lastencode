@@ -158,6 +158,7 @@ def light_probe(path: Path) -> dict[str, object]:
         "warnings": [],
         "packet_frame_rate": None,
         "maximum_window_frames": None,
+        "maximum_frame_step": None,
         "video_end_seconds": None,
         "container_start_seconds": number(format_info.get("start_time")) or 0.0,
         "rotation": number_rotation(rotations[0] if rotations else tags.get("rotate", 0)),
@@ -194,12 +195,13 @@ def read_picture(path: Path, info: dict[str, object]) -> None:
 
 
 def packet_facts(info: dict[str, object], times: list[float]) -> None:
-    from lastencode.check_media import maximum_window_frames
+    from lastencode.check_media import maximum_frame_step, maximum_window_frames
 
     rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 1.0
     info.update(
         packet_frame_rate=str(rate),
         maximum_window_frames=maximum_window_frames(times),
+        maximum_frame_step=maximum_frame_step(times),
         frame_rate_mode=frame_rate_mode(times),
     )
 

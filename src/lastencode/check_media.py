@@ -13,6 +13,9 @@ from lastencode.errors import UnreadableSource
 from lastencode.probe import object_dict, stream_list
 from lastencode.processes import run
 
+# R10's 2 ms, plus room for float subtraction.
+TIMESTAMP_TOLERANCE = 0.0020001
+
 
 @dataclass
 class Media:
@@ -99,9 +102,23 @@ def scan(path: Path, *, read_intervals: str | None = None) -> Media:
     return Media(object_dict(json.loads(result.stdout)))
 
 
-def longest_gap(source: Media) -> float:
-    times = source.times
+def longest_gap(times: list[float]) -> float:
     return max([1.0, *(b - a for a, b in zip(times, times[1:], strict=False))])
+
+
+def maximum_frame_step(times: list[float]) -> int:
+    """How many source frames apart two kept frames may lie without breaking R10a's gap."""
+    # ffprobe prints microseconds, so spans of equal length can differ by one.
+    limit = longest_gap(times) + 0.0000011
+    step = len(times)
+    right = 0
+    for left, start in enumerate(times):
+        while right < len(times) and times[right] - start <= limit:
+            right += 1
+        if right == len(times):
+            break
+        step = min(step, right - 1 - left)
+    return step
 
 
 def maximum_window_frames(times: list[float], seconds: float = 1.0) -> int:
@@ -137,7 +154,7 @@ def frame_values(
     gap = max((b - a for a, b in zip(actual, actual[1:], strict=False)), default=0.0)
     valid_count = 0 < len(actual) <= len(original) if dropping else len(actual) == len(original)
     max_error = max(errors, default=math.inf)
-    tolerance = 0.0000011 if copying else 0.0020001
+    tolerance = 0.0000011 if copying else TIMESTAMP_TOLERANCE
     return {
         "source_count": len(original),
         "output_count": len(actual),
@@ -145,10 +162,10 @@ def frame_values(
         "timestamp_tolerance_seconds": tolerance,
         "absolute_packet_times": copying,
         "max_gap_seconds": gap,
-        "allowed_gap_seconds": longest_gap(source),
+        "allowed_gap_seconds": longest_gap(original),
         "valid": valid_count
         and max_error <= tolerance
-        and (not dropping or gap <= longest_gap(source) + 0.0000001),
+        and (not dropping or gap <= longest_gap(original) + TIMESTAMP_TOLERANCE),
     }
 
 
@@ -184,7 +201,7 @@ def capped_frame_values(
         and max(errors, default=math.inf) <= tolerance
         and maximum <= cap
         and (dropping or minimum >= cap - 1)
-        and (not dropping or gap <= allowed_gap + 0.0000001)
+        and (not dropping or gap <= allowed_gap + TIMESTAMP_TOLERANCE)
     )
     return {
         "source_count": len(source.times),
@@ -267,7 +284,7 @@ def keyframe_values(
 ) -> dict[str, object]:
     keys = sorted(finite(p.get("pts_time")) for p in output.packets if "K" in str(p.get("flags")))
     interval = finite(settings["keyframe_interval_seconds"])
-    allowance = longest_gap(source) if settings["drop_repeated_frames"] else interval * 0.1
+    allowance = longest_gap(source.times) if settings["drop_repeated_frames"] else interval * 0.1
     gaps = [b - a for a, b in zip(keys, [*keys[1:], output.end], strict=False)]
     headers = random_access(path, str(output.video.get("codec_name")), len(keys))
     maximum = max(gaps, default=math.inf)
@@ -276,7 +293,7 @@ def keyframe_values(
         "max_gap_seconds": maximum if math.isfinite(maximum) else None,
         "allowed_gap_seconds": interval + allowance,
         "valid": bool(keys)
-        and abs(keys[0] - output.times[0]) <= 0.0020001
-        and maximum <= interval + allowance + 0.0000001
+        and abs(keys[0] - output.times[0]) <= TIMESTAMP_TOLERANCE
+        and maximum <= interval + allowance + TIMESTAMP_TOLERANCE
         and headers["random_access_valid"] is True,
     }

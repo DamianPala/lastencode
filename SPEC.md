@@ -1,6 +1,6 @@
 # lastencode: spec
 
-Revision 2026-10-23 · code v0.2.0 · format spec-writing 0.7
+Revision 2026-12-30 · code v0.2.2 · format spec-writing 0.7
 
 ## Problem
 
@@ -151,8 +151,9 @@ Part 2 is for the builder and the maintainer.
     - *scenario* given a preset file with a `[categories.webinar.compat]` table, when `presets` runs, then it fails with a usage error naming `portable` and `desktop` and exits 2 (expected)
 - **R10:** Every frame of the source reaches the output with its timing: the output's video frame count equals the source's, and each frame's presentation time, counted from the first frame, stays within 2 ms of the source's, except in a benchmark variant that changes frame rate, for a source above a frame-rate cap (R10b, D57) and where repeated frames are dropped (R10a).
   - *scenario* given the phone clip with variable frame rate, when it is converted, then frame counts of source and output are equal
-  - **R10a:** In encoded video of a preset with repeated-frame dropping on (webinar and call on desktop in the built-in table), a frame that differs from the last kept frame by less than the default thresholds of ffmpeg's `mpdecimate` filter is dropped, as long as the kept frames lie no more than 1 s apart, or as far apart as the source's own frames where those lie further; each kept frame keeps its source presentation time within 2 ms (within the cap's tolerance when the frame rate is capped, R10b), and a change too small to cross the thresholds shows with the next kept frame, or not at all when it is gone by then (D36). The setting is a preset value that `presets` lists and the preset file can change (R1, R9b).
+  - **R10a:** In encoded video of a preset with repeated-frame dropping on (webinar and call on desktop in the built-in table), a frame that differs from the last kept frame by less than the default thresholds of ffmpeg's `mpdecimate` filter is dropped, as long as the kept frames lie no more than 1 s apart in the source's presentation times, or as far apart as the source's own frames where those lie further, also when the source's frames are unevenly spaced or its rate varies (D97); each kept frame keeps its source presentation time within 2 ms (within the cap's tolerance when the frame rate is capped, R10b), and a change too small to cross the thresholds shows with the next kept frame, or not at all when it is gone by then (D36). The setting is a preset value that `presets` lists and the preset file can change (R1, R9b).
     - *scenario* given the still clip, when it is converted as webinar for desktop, then every white frame appears at its source time, every beep starts within 2 ms of its white frame, no two kept frames lie more than 1 s apart, and no two keyframes more than 6 s apart (expected)
+    - *scenario* given a still clip whose frame spacing jitters by one clock tick, one at 23,976 fps and one that goes from 25 to 15 fps, when each is converted as webinar for desktop, then it passes the fast check and no two kept frames lie more than 1 s apart (D97)
   - **R10b:** A preset can cap the frame rate (webinar and call in the built-in table: 25 fps). A source is above the cap when some half-open 1 s window `[t, t+1 s)` of its presentation times holds more frames than the cap plus one; otherwise it is within the cap and keeps every frame (R10). In encoded video of a source above the cap, every half-open 1 s window holds at most the cap's number of frames, and every such window inside the video at least one fewer than the cap; each output frame, presented at time t counted from the first frame, shows a source frame that is on screen at some moment within half the capped frame interval of t (20 ms at 25 fps): its presentation time is at most t plus that half interval, and the next source frame's is above t minus it, so inside a source gap longer than the capped interval the previous frame repeats. With repeated-frame dropping on, the output meets the dropping rule (R10a) with the capped frames in place of the source's frames, and the lower bound does not apply. The cap is a preset value, a number of frames per second or `native`, that `presets` lists and the preset file can change (R1, R9b) (D57).
     - *scenario* given the 60 fps clip, when it is converted as webinar for portable, then no 1 s window holds more than 25 frames, every white flash shows and starts no more than 40 ms after its source start, and every beep starts within 40 ms of its flash's first output frame (expected)
 - **R11:** No two consecutive keyframes in an encoded output lie further apart than the preset's keyframe interval (in an output with repeated frames dropped, the interval plus 1 s, or plus the source's own longest frame gap where that is longer; repeated-frame dropping, R10a, D36), and every keyframe is a point a player can start decoding from (closed GOP).
@@ -190,7 +191,7 @@ Each rule compares the output with its source after the run.
 
 This group applies to every work file.
 
-- **R18:** The work file passes only when all of these hold; the table binds, with the dropped-frame limits of repeated-frame dropping (R10a, D36).
+- **R18:** The work file passes only when all of these hold; the table binds, with the dropped-frame limits of repeated-frame dropping (R10a, D36). Every limit on a gap between frames or keyframes, or on an early video end, is measured with the 2 ms timestamp tolerance of the frame rule (R10) on top (D97).
 
   | Check | Pass when |
   |---|---|
@@ -349,6 +350,7 @@ This group applies to every work file.
 | D94 | Modification times of a source and its output match within 2 s (R5a, R16) | File systems store times at different precision (NTFS and SMB 100 ns, ext4 and APFS 1 ns), so an exact match fails for every copy on a NAS share. | 2026-10-23 |
 | D95 | exiftool 13.43 is the minimum version (R24) | A test copy through 12.76 lost the Android capture tags and through 13.42 silently dropped the Android time-zone key (`samsung.android.utc_offset`), while 13.43, 13.44 and 13.55 kept all four tested keys (measured on a synthetic clip). | 2026-10-23 |
 | D96 | The tool checks for ffmpeg's zscale filter (R24) | The Colour check (R18) renders frames through zscale, and Homebrew's default ffmpeg build lacks it, so a run would otherwise fail every file. | 2026-10-23 |
+| D97 | The limit on dropped frames comes from the source's own frame times, and the checks allow 2 ms on top (R10a, R18) | A limit counted in frames at the average rate overshot 1 s, so good files failed after a full encode: by 11 µs on 4 of 24 course recordings, by 1 ms at 23,976 fps and by 0,36 s on a variable-rate clip (measured). | 2026-12-30 |
 
 ### Builder decides
 

@@ -142,6 +142,7 @@ def probe_schema() -> dict[str, object]:
             "first_frame": first_frame_schema(),
             "warnings": string_array(),
             "maximum_window_frames": nullable("integer"),
+            "maximum_frame_step": nullable("integer"),
             "video_end_seconds": nullable("number"),
             "container_start_seconds": {"type": "number"},
             "bit_depth": nullable("integer"),

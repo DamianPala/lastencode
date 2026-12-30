@@ -22,6 +22,7 @@ def video_stream(info: dict[str, object]) -> dict[str, object]:
         | {key: info[key] for key in COLOUR_KEYS if key in info}
         | {
             "packet_frame_rate": info.get("packet_frame_rate"),
+            "maximum_frame_step": info.get("maximum_frame_step"),
             "decoded_side_data": object_dict(info.get("first_frame")).get("side_data_list"),
         }
     )
@@ -71,9 +72,12 @@ def video_filters(
     if frame_rate_cap is not None:
         filters.append(f"fps={frame_rate_cap}:round=near")
     if settings["drop_repeated_frames"]:
-        fps = frame_rate_cap or round(source_fps(video))
-        if fps > 1:
-            filters.append(f"mpdecimate=max={fps - 1}")
+        # mpdecimate counts frames while R10a limits seconds, so uneven sources need fewer.
+        step = frame_rate_cap or min(
+            round(source_fps(video)), int(str(video["maximum_frame_step"]))
+        )
+        if step > 1:
+            filters.append(f"mpdecimate=max={step - 1}")
     limit = int(str(settings["scale_short_side"]))
     factor = f"min(1,{limit}/min(iw,ih))" if limit else "1"
     source_range = "full" if video.get("color_range") == "pc" else "limited"

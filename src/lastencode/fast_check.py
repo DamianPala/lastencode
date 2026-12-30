@@ -6,7 +6,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from lastencode.check_media import Media, finite, frame_values, keyframe_values, longest_gap, scan
+from lastencode.check_media import (
+    TIMESTAMP_TOLERANCE,
+    Media,
+    finite,
+    frame_values,
+    keyframe_values,
+    longest_gap,
+    scan,
+)
 from lastencode.colour_check import colour_values, tag_values
 from lastencode.dates import ns_text
 from lastencode.errors import MissingTool
@@ -166,14 +174,15 @@ def check_duration(context: Context) -> dict[str, object]:
         # R35a: a misleading source container duration warns, it cannot veto good video.
         difference = min(difference, abs(source.end - output.end))
     end_shortfall = (source.end - source.times[0]) - (output.end - output.times[0])
+    allowed_shortfall = longest_gap(source.times)
     return verdict(
         "Duration",
         difference <= 0.5
-        and (not context.dropping or end_shortfall <= longest_gap(source) + 0.0000001),
+        and (not context.dropping or end_shortfall <= allowed_shortfall + TIMESTAMP_TOLERANCE),
         "video presentation duration and video end compared",
         difference_seconds=difference,
         video_end_shortfall_seconds=end_shortfall,
-        allowed_end_shortfall_seconds=longest_gap(source),
+        allowed_end_shortfall_seconds=allowed_shortfall,
     )
 
 
