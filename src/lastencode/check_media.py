@@ -10,7 +10,7 @@ from pathlib import Path
 
 from lastencode.bitstream import random_access
 from lastencode.errors import UnreadableSource
-from lastencode.probe import object_dict, stream_list
+from lastencode.probe import number, object_dict, stream_list
 from lastencode.processes import run
 
 # R10's 2 ms, plus room for float subtraction.
@@ -61,15 +61,32 @@ class Media:
         return max(finite(p.get("pts_time")) + finite(p.get("duration_time")) for p in self.packets)
 
     @cached_property
+    def start(self) -> float:
+        return number(object_dict(self.document.get("format")).get("start_time")) or 0.0
+
+    @cached_property
+    def audio_end(self) -> float:
+        """End of the last audio packet, 0 without audio."""
+        audio = {s["index"] for s in self.streams if s.get("codec_type") == "audio"}
+        return max(
+            (
+                finite(p.get("pts_time")) + (number(p.get("duration_time")) or 0.0)
+                for p in stream_list(self.document.get("packets"))
+                if p["stream_index"] in audio and "pts_time" in p
+            ),
+            default=0.0,
+        )
+
+    @cached_property
     def duration(self) -> float:
         return finite(object_dict(self.document.get("format")).get("duration"))
 
 
 def finite(value: object) -> float:
-    number = float(str(value))
-    if not math.isfinite(number):
+    result = float(str(value))
+    if not math.isfinite(result):
         raise ValueError(f"invalid timestamp or duration: {value!r}")
-    return number
+    return result
 
 
 def scan(path: Path, *, read_intervals: str | None = None) -> Media:

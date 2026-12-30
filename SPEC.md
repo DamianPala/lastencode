@@ -199,7 +199,7 @@ This group applies to every work file.
   | Decode | a full decode reports no error |
   | Streams | video present; as many audio streams as the source; the text subtitle streams and chapters the stream rule (R17a) keeps |
   | Frames | frame count and frame times as the frame rules (R10, R10a, R10b) require |
-  | Duration | the file's duration within 0,5 s of the source's; with repeated frames dropped (R10a), the video stream ends no more than 1 s, or the source's own longest frame gap where that is longer, before the source's video |
+  | Duration | the file's duration within 0,5 s of the source's; with repeated frames dropped (R10a), the video stream ends no more than 1 s, or the source's own longest frame gap where that is longer, before the source's video, and the file may be shorter by that same shortfall as long as it still lasts to within 0,5 s of the end of the source's audio, if it has any (D98) |
   | Keyframes | encoded video only: every keyframe is a random-access point (an IDR frame in HEVC, a key frame in AV1), and no gap in presentation time, including the one from the last keyframe to the end, exceeds the preset's interval by more than 10 % (with repeated frames dropped: by more than 1 s, or the source's own longest frame gap where that is longer) |
   | Colour tags | the output's colour description and its container's colour values are those the colour rules (R12a, R12d, R12e) require |
   | Colour | encoded video only: at 5 times spread over the video, the source frame and the output frame shown at that time, each converted to RGB from the colour values its own decoder attaches to the frame (not from the tool's probe) and scaled to 64 px wide, differ in the mean of each RGB channel by no more than 3 of 255 (guess) (D63) |
@@ -351,6 +351,7 @@ This group applies to every work file.
 | D95 | exiftool 13.43 is the minimum version (R24) | A test copy through 12.76 lost the Android capture tags and through 13.42 silently dropped the Android time-zone key (`samsung.android.utc_offset`), while 13.43, 13.44 and 13.55 kept all four tested keys (measured on a synthetic clip). | 2026-10-23 |
 | D96 | The tool checks for ffmpeg's zscale filter (R24) | The Colour check (R18) renders frames through zscale, and Homebrew's default ffmpeg build lacks it, so a run would otherwise fail every file. | 2026-10-23 |
 | D97 | The limit on dropped frames comes from the source's own frame times, and the checks allow 2 ms on top (R10a, R18) | A limit counted in frames at the average rate overshot 1 s, so good files failed after a full encode: by 11 µs on 4 of 24 course recordings, by 1 ms at 23,976 fps and by 0,36 s on a variable-rate clip (measured). | 2026-12-30 |
+| D98 | A dropped still ending may shorten the file, never below the source's audio (R18) | A clip without audio that ends on a still picture came out 0,76 s shorter and failed the 0,5 s length rule although its video end was within the 1 s that dropping allows (measured on a synthetic clip). | 2026-12-30 |
 
 ### Builder decides
 

@@ -387,8 +387,10 @@ def test_r10a_frame_step_keeps_every_gap_within_a_second(times: list[float], ste
         ("N*3600+mod(N,2)", 10),
         ("round(N*3753.75)", 10.4),
         ("if(lt(N,150),N*3600,540000+(N-150)*6000)", 12.7),
+        ("N*3600", 0),
+        ("N*3600", 5),
     ],
-    ids=["jitter", "23.976", "variable"],
+    ids=["jitter", "23.976", "variable", "no-audio", "short-audio"],
 )
 @pytest.mark.needs_media
 def test_r10a_uneven_still_source_passes_full_gate(
@@ -405,10 +407,7 @@ def test_r10a_uneven_still_source_passes_full_gate(
             "lavfi",
             "-i",
             "color=gray:s=320x180:r=25:d=10",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=d={seconds}",
+            *(["-f", "lavfi", "-i", f"sine=d={seconds}"] if seconds else []),
             "-vf",
             f"settb=1/90000,setpts='{ticks_per_frame}'",
             "-fps_mode",
@@ -437,6 +436,44 @@ def test_r10a_uneven_still_source_passes_full_gate(
     times = scan(Path(record["output_path"])).times
     assert max(b - a for a, b in zip(times, times[1:], strict=False)) <= 1.000002
     assert record["dropped_frame_share"] > 0.9
+
+
+def tailed(video_end: float, audio_end: float, start: float = 0.0) -> Media:
+    """A 10 fps clip whose container lasts as long as its longest stream."""
+    video = timeline([start + index / 10 for index in range(round(video_end * 10))])
+    packets = cast(list[dict[str, object]], video.document["packets"])
+    streams = cast(list[dict[str, object]], video.document["streams"])
+    if audio_end:
+        streams.append({"index": 1, "codec_type": "audio"})
+        packets.append(
+            {"stream_index": 1, "pts_time": start + audio_end - 0.1, "duration_time": 0.1}
+        )
+    duration = max(video_end, audio_end)
+    return Media(video.document | {"format": {"start_time": start, "duration": duration}})
+
+
+@pytest.mark.parametrize(
+    "source,output,dropping,passed",
+    [
+        (tailed(10, 0), tailed(9.1, 0), True, True),
+        (tailed(10, 0, start=1.4), tailed(9.1, 0), True, True),
+        (tailed(10, 5), tailed(9.1, 5), True, True),
+        (tailed(10, 9.8), tailed(9.1, 9.8), True, True),
+        (tailed(10, 10), tailed(9.1, 8), True, False),
+        (tailed(10, 0), tailed(8.8, 0), True, False),
+        (tailed(10, 0), tailed(9.1, 0), False, False),
+    ],
+    ids=["no-audio", "offset", "short-audio", "long-audio", "cut-audio", "cut-video", "keeping"],
+)
+def test_r18_duration_allows_only_a_dropped_still_tail(
+    source: Media, output: Media, dropping: bool, passed: bool
+) -> None:
+    record: dict[str, object] = {
+        "action": "encode",
+        "settings": {"drop_repeated_frames": dropping},
+    }
+    result = check_duration(Context(Path("work.mp4"), record, output=output, source=source))
+    assert result["passed"] is passed, result["values"]
 
 
 def test_r10b_capped_output_below_window_minimum_fails() -> None:

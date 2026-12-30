@@ -174,6 +174,10 @@ def check_duration(context: Context) -> dict[str, object]:
         # R35a: a misleading source container duration warns, it cannot veto good video.
         difference = min(difference, abs(source.end - output.end))
     end_shortfall = (source.end - source.times[0]) - (output.end - output.times[0])
+    if context.dropping and end_shortfall > 0:
+        # A dropped still tail shortens the file itself where no audio runs to the end.
+        expected = max(source.audio_end, source.end - end_shortfall) - source.start
+        difference = min(difference, abs(expected - output.duration))
     allowed_shortfall = longest_gap(source.times)
     return verdict(
         "Duration",
