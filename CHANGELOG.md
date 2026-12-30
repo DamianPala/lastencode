@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2] - 2026-12-30
+
+### Fixed
+
+- Webinar and call recordings converted for desktop no longer fail the Frames check after a full encode when the source's frames are unevenly spaced, run at 23.976 fps or vary in rate; a source with a long pause between frames now keeps more of its repeated frames
+- Such a recording no longer fails the Duration check when it ends on a still picture and has no audio, or audio that ends early, or when its last frame stays on screen longer than the others
+
 ## [0.2.1] - 2026-10-23
 
 ### Fixed
@@ -23,5 +30,6 @@
 - Inputs skip more system folders, in any letter case (`$RECYCLE.BIN`, `System Volume Information`, `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.TemporaryItems`, `.DocumentRevisions-V100`), and never treat a run's `.lastencode.lock` as a source
 - ffmpeg, ffprobe and exiftool are looked up only in the folders listed on `PATH`, never in the current folder
 
+[0.2.2]: https://github.com/DamianPala/lastencode/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/DamianPala/lastencode/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DamianPala/lastencode/compare/v0.1.0...v0.2.0
