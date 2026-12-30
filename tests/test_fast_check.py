@@ -372,7 +372,7 @@ def ticks(count: int, tick: Callable[[int], int]) -> list[float]:
         (ticks(100, lambda n: n * 3600 if n < 50 else 180000 + (n - 50) * 6000), 15),
         ([0.0, 0.5, 1.0, 1.9, 2.8, 3.0], 1),
         ([0.0, 0.5, 1.0, 3.5, 4.0, 4.5, 5.0, 5.5], 1),
-        ([0.0, 0.04, 0.08], 3),
+        ([0.0, 0.04, 0.08], 25),
         ([0.0], 1),
     ],
     ids=["25", "30", "jitter", "23.976", "variable", "slow", "long-gap", "short", "single"],
@@ -438,32 +438,52 @@ def test_r10a_uneven_still_source_passes_full_gate(
     assert record["dropped_frame_share"] > 0.9
 
 
-def tailed(video_end: float, audio_end: float, start: float = 0.0) -> Media:
-    """A 10 fps clip whose container lasts as long as its longest stream."""
-    video = timeline([start + index / 10 for index in range(round(video_end * 10))])
+def clip(times: list[float], *audio_ends: float, last: float = 0.1, start: float = 0.0) -> Media:
+    """A clip whose container lasts as long as its longest stream; the last frame lasts `last`."""
+    video = timeline([start + time for time in times])
     packets = cast(list[dict[str, object]], video.document["packets"])
     streams = cast(list[dict[str, object]], video.document["streams"])
-    if audio_end:
-        streams.append({"index": 1, "codec_type": "audio"})
-        packets.append(
-            {"stream_index": 1, "pts_time": start + audio_end - 0.1, "duration_time": 0.1}
-        )
-    duration = max(video_end, audio_end)
+    packets[-1]["duration_time"] = last
+    for index, end in enumerate(audio_ends, start=1):
+        streams.append({"index": index, "codec_type": "audio"})
+        packets.append({"stream_index": index, "pts_time": start + end - 0.1, "duration_time": 0.1})
+    duration = max(times[-1] + last, *audio_ends, 0.0)
     return Media(video.document | {"format": {"start_time": start, "duration": duration}})
+
+
+STILL = [index / 10 for index in range(100)]
+KEPT = [float(index) for index in range(10)]
+PAUSED = [t / 10 for t in [*range(50), *range(250, 400)]]
 
 
 @pytest.mark.parametrize(
     "source,output,dropping,passed",
     [
-        (tailed(10, 0), tailed(9.1, 0), True, True),
-        (tailed(10, 0, start=1.4), tailed(9.1, 0), True, True),
-        (tailed(10, 5), tailed(9.1, 5), True, True),
-        (tailed(10, 9.8), tailed(9.1, 9.8), True, True),
-        (tailed(10, 10), tailed(9.1, 8), True, False),
-        (tailed(10, 0), tailed(8.8, 0), True, False),
-        (tailed(10, 0), tailed(9.1, 0), False, False),
+        (clip(STILL), clip(KEPT), True, True),
+        (clip(STILL, start=1.4), clip(KEPT), True, True),
+        (clip(STILL, 5), clip(KEPT, 5), True, True),
+        (clip(STILL, 9.8), clip(KEPT, 9.8), True, True),
+        (clip(STILL, 10, last=0.6), clip(KEPT, 10), True, True),
+        (clip(STILL, 10), clip(KEPT, 8), True, False),
+        (clip(STILL, 9.2), clip(KEPT, 3), True, False),
+        (clip(STILL, 5, 9.4), clip(KEPT, 1, 9.4), True, False),
+        (clip(STILL), clip(KEPT[:-1]), True, False),
+        (clip(PAUSED), clip(PAUSED[:52]), True, False),
+        (clip(STILL), clip(KEPT), False, False),
     ],
-    ids=["no-audio", "offset", "short-audio", "long-audio", "cut-audio", "cut-video", "keeping"],
+    ids=[
+        "no-audio",
+        "offset",
+        "short-audio",
+        "long-audio",
+        "long-last-frame",
+        "cut-audio",
+        "cut-short-audio",
+        "cut-one-audio",
+        "cut-video",
+        "cut-after-pause",
+        "keeping",
+    ],
 )
 def test_r18_duration_allows_only_a_dropped_still_tail(
     source: Media, output: Media, dropping: bool, passed: bool

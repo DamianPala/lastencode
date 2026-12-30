@@ -9,10 +9,10 @@ from pathlib import Path
 from lastencode.check_media import (
     TIMESTAMP_TOLERANCE,
     Media,
+    dropped_tail_limit,
     finite,
     frame_values,
     keyframe_values,
-    longest_gap,
     scan,
 )
 from lastencode.colour_check import colour_values, tag_values
@@ -68,6 +68,11 @@ class Context:
         return self.record["action"] == "encode" and bool(
             object_dict(self.record["settings"])["drop_repeated_frames"]
         )
+
+    @property
+    def frame_rate_cap(self) -> int | None:
+        cap = self.record.get("frame_rate_cap")
+        return cap if type(cap) is int else None
 
 
 def verdict(name: str, passed: bool, reason: str, **values: object) -> dict[str, object]:
@@ -154,14 +159,12 @@ def check_streams(context: Context) -> dict[str, object]:
 
 def check_frames(context: Context) -> dict[str, object]:
     source, output = context.media()
-    raw_frame_rate_cap = context.record.get("frame_rate_cap")
-    frame_rate_cap = raw_frame_rate_cap if type(raw_frame_rate_cap) is int else None
     values = frame_values(
         source,
         output,
         context.dropping,
         context.record["action"] == "copy-video",
-        cap=frame_rate_cap,
+        cap=context.frame_rate_cap,
     )
     context.record["dropped_frame_share"] = 1 - len(output.times) / len(source.times)
     return verdict("Frames", values["valid"] is True, "video presentation times compared", **values)
@@ -174,19 +177,26 @@ def check_duration(context: Context) -> dict[str, object]:
         # R35a: a misleading source container duration warns, it cannot veto good video.
         difference = min(difference, abs(source.end - output.end))
     end_shortfall = (source.end - source.times[0]) - (output.end - output.times[0])
-    if context.dropping and end_shortfall > 0:
+    allowed_shortfall = dropped_tail_limit(source, context.frame_rate_cap)
+    tail_dropped = context.dropping and end_shortfall <= allowed_shortfall + TIMESTAMP_TOLERANCE
+    if tail_dropped and same_audio_ends(source, output):
         # A dropped still tail shortens the file itself where no audio runs to the end.
-        expected = max(source.audio_end, source.end - end_shortfall) - source.start
+        expected = max([*source.audio_ends, source.end - source.start - max(0.0, end_shortfall)])
         difference = min(difference, abs(expected - output.duration))
-    allowed_shortfall = longest_gap(source.times)
     return verdict(
         "Duration",
-        difference <= 0.5
-        and (not context.dropping or end_shortfall <= allowed_shortfall + TIMESTAMP_TOLERANCE),
+        difference <= 0.5 and (not context.dropping or tail_dropped),
         "video presentation duration and video end compared",
         difference_seconds=difference,
         video_end_shortfall_seconds=end_shortfall,
         allowed_end_shortfall_seconds=allowed_shortfall,
+    )
+
+
+def same_audio_ends(source: Media, output: Media) -> bool:
+    pairs = zip(source.audio_ends, output.audio_ends, strict=False)
+    return len(source.audio_ends) == len(output.audio_ends) and all(
+        abs(a - b) <= 0.5 for a, b in pairs
     )
 
 

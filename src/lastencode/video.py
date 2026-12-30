@@ -21,7 +21,6 @@ def video_stream(info: dict[str, object]) -> dict[str, object]:
         stream
         | {key: info[key] for key in COLOUR_KEYS if key in info}
         | {
-            "packet_frame_rate": info.get("packet_frame_rate"),
             "maximum_frame_step": info.get("maximum_frame_step"),
             "decoded_side_data": object_dict(info.get("first_frame")).get("side_data_list"),
         }
@@ -53,16 +52,6 @@ def hdr_parameters(side_data: list[dict[str, object]], encoder: str) -> list[str
     return params
 
 
-def source_fps(video: dict[str, object]) -> Fraction:
-    try:
-        rate = Fraction(str(video.get("packet_frame_rate", "0")))
-        if rate > 0:
-            return rate
-    except (ValueError, ZeroDivisionError):
-        pass
-    raise ValueError("Cannot bound repeated-frame dropping: source packet frame rate is unknown")
-
-
 def video_filters(
     video: dict[str, object],
     settings: dict[str, object],
@@ -73,9 +62,7 @@ def video_filters(
         filters.append(f"fps={frame_rate_cap}:round=near")
     if settings["drop_repeated_frames"]:
         # mpdecimate counts frames while R10a limits seconds, so uneven sources need fewer.
-        step = frame_rate_cap or min(
-            round(source_fps(video)), int(str(video["maximum_frame_step"]))
-        )
+        step = frame_rate_cap or int(str(video["maximum_frame_step"]))
         if step > 1:
             filters.append(f"mpdecimate=max={step - 1}")
     limit = int(str(settings["scale_short_side"]))

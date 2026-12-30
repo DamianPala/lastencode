@@ -25,7 +25,7 @@ from lastencode.probe import (
     probe,
     stream_list,
 )
-from lastencode.video import source_fps, video_filters, video_stream
+from lastencode.video import video_filters, video_stream
 from test_cli import cli
 from test_encoding import completed, convert
 
@@ -310,7 +310,7 @@ def test_R35_packet_rate_and_R18_VFR_decode_regression(tmp_path: Path) -> None:
     assert "non monotonically increasing dts" in previous.stderr
     assert check_decode(Context(source, {}))["passed"]
     info = probe(source, packet_times=True)
-    rate = source_fps(video_stream(info))
+    rate = str(info["packet_frame_rate"])
     assert abs(float(rate) - 30) < 1
     assert str(info["r_frame_rate"]) != str(rate)
     settings: dict[str, Any] = {

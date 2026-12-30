@@ -195,11 +195,10 @@ def read_picture(path: Path, info: dict[str, object]) -> None:
 
 
 def packet_facts(info: dict[str, object], times: list[float]) -> None:
-    from lastencode.check_media import maximum_frame_step, maximum_window_frames
+    from lastencode.check_media import average_rate, maximum_frame_step, maximum_window_frames
 
-    rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 1.0
     info.update(
-        packet_frame_rate=str(rate),
+        packet_frame_rate=str(average_rate(times)),
         maximum_window_frames=maximum_window_frames(times),
         maximum_frame_step=maximum_frame_step(times),
         frame_rate_mode=frame_rate_mode(times),

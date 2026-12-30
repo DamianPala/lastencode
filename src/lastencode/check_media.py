@@ -65,17 +65,15 @@ class Media:
         return number(object_dict(self.document.get("format")).get("start_time")) or 0.0
 
     @cached_property
-    def audio_end(self) -> float:
-        """End of the last audio packet, 0 without audio."""
-        audio = {s["index"] for s in self.streams if s.get("codec_type") == "audio"}
-        return max(
-            (
-                finite(p.get("pts_time")) + (number(p.get("duration_time")) or 0.0)
-                for p in stream_list(self.document.get("packets"))
-                if p["stream_index"] in audio and "pts_time" in p
-            ),
-            default=0.0,
-        )
+    def audio_ends(self) -> list[float]:
+        """End of each audio stream, counted from the file's start."""
+        ends = {s["index"]: 0.0 for s in self.streams if s.get("codec_type") == "audio"}
+        for p in stream_list(self.document.get("packets")):
+            index = p["stream_index"]
+            if index in ends and "pts_time" in p and "D" not in str(p.get("flags")):
+                end = finite(p["pts_time"]) + (number(p.get("duration_time")) or 0.0)
+                ends[index] = max(ends[index], end - self.start)
+        return list(ends.values())
 
     @cached_property
     def duration(self) -> float:
@@ -123,11 +121,16 @@ def longest_gap(times: list[float]) -> float:
     return max([1.0, *(b - a for a, b in zip(times, times[1:], strict=False))])
 
 
+def average_rate(times: list[float]) -> float:
+    return (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 1.0
+
+
 def maximum_frame_step(times: list[float]) -> int:
     """How many source frames apart two kept frames may lie without breaking R10a's gap."""
     # ffprobe prints microseconds, so spans of equal length can differ by one.
     limit = longest_gap(times) + 0.0000011
-    step = len(times)
+    # A pause raises the limit for the whole file; the rate keeps dropping near 1 s elsewhere.
+    step = max(1, round(average_rate(times)))
     right = 0
     for left, start in enumerate(times):
         while right < len(times) and times[right] - start <= limit:
@@ -136,6 +139,15 @@ def maximum_frame_step(times: list[float]) -> int:
             break
         step = min(step, right - 1 - left)
     return step
+
+
+def dropped_tail_limit(source: Media, cap: int | None) -> float:
+    """How much earlier than the source the video may end when its last frames were dropped."""
+    if cap is not None:
+        # The fps filter fills source gaps, and rounds the end to half a capped frame.
+        return 1.0 + 0.5 / cap
+    last_kept = max(0, len(source.times) - maximum_frame_step(source.times))
+    return source.end - source.times[last_kept]
 
 
 def maximum_window_frames(times: list[float], seconds: float = 1.0) -> int:
