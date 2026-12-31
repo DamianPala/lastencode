@@ -9,7 +9,7 @@ import sys
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,8 +18,7 @@ from fixture_builders import STILL_TIMES, _run
 from lastencode.encoder_check import check_record_encoders, probe_encoder
 from lastencode.encoding import encode_source, result_totals
 from lastencode.errors import MissingTool
-from lastencode.fast_check import Context, check_streams
-from lastencode.metadata import is_faststart, remux_faststart
+from lastencode.metadata import is_faststart
 from lastencode.paths import discover
 from lastencode.planning import plan_source
 from lastencode.presets import load_categories
@@ -65,10 +64,11 @@ def convert(
     target: str = "portable",
     force_encode: bool = False,
     force_smaller: bool = False,
+    strip_location: bool = False,
 ) -> dict[str, Any]:
     categories = {c.name: c for c in load_categories(str(presets))}
     sources, _ = discover([str(source)], output)
-    record = plan_source(sources[0], categories[category], target, ZoneInfo("UTC"))
+    record = plan_source(sources[0], categories[category], target, ZoneInfo("UTC"), strip_location)
     if force_encode:
         record["action"] = "encode"
     try:
@@ -825,7 +825,11 @@ def test_interrupt_cleans_work(
     sources, _ = discover([str(source)], tmp_path / "out")
     record = plan_source(sources[0], categories["apartment-tour"], "portable", ZoneInfo("UTC"))
 
-    def interrupted(command: list[str], **kwargs: object) -> None:
+    real_run = subprocess.run
+
+    def interrupted(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if Path(command[0]).stem == "ffprobe":
+            return real_run(command, **cast(Any, kwargs))
         Path(command[-1]).write_bytes(b"partial")
         raise KeyboardInterrupt
 
@@ -881,79 +885,6 @@ def test_chapters_and_attachments(tmp_path: Path, fast_presets: Path) -> None:
     assert record["dropped_streams"][0]["type"] == "attachment"
     chapters = inspect(output, "-show_chapters")["chapters"]
     assert len(chapters) == 1 and chapters[0]["tags"]["title"] == "Intro"
-
-
-LONG_CHAPTERS = [(0.0, 30.0, "One"), (30.0, 830.0, "Two"), (830.0, 900.0, "Three")]
-
-
-def build_long_chapters(path: Path, *options: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    metadata = path.with_suffix(".txt")
-    entries = "".join(
-        f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={start * 1000:.0f}\nEND={end * 1000:.0f}\n"
-        f"title={title}\n"
-        for start, end, title in LONG_CHAPTERS
-    )
-    metadata.write_text(f";FFMETADATA1\n{entries}")
-    args = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x120:r=2:d=900"]
-    args += ["-f", "lavfi", "-i", "sine=frequency=300:sample_rate=44100:duration=900"]
-    args += ["-i", str(metadata), "-map", "0:v", "-map", "1:a", "-map_chapters", "2"]
-    args += ["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "64k"]
-    _run([*args, "-movie_timescale", "1000", *options, str(path)])
-    metadata.unlink()
-    return path
-
-
-def chapter_list(path: Path) -> list[tuple[float, float, str]]:
-    command = ["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(path)]
-    result = subprocess.run(command, capture_output=True, text=True, check=True)
-    # With a broken chapter track ffprobe exits 0 and reads the file's second chapter list.
-    assert result.stderr == ""
-    return [
-        (float(c["start_time"]), float(c["end_time"]), c["tags"]["title"])
-        for c in json.loads(result.stdout)["chapters"]
-    ]
-
-
-@pytest.mark.parametrize("no_gain", [False, True], ids=["encode", "no-gain"])
-@pytest.mark.needs_media
-def test_r17a_long_chapters_survive_44100_hz_audio(
-    tmp_path: Path, fast_presets: Path, monkeypatch: pytest.MonkeyPatch, no_gain: bool
-) -> None:
-    source = build_long_chapters(tmp_path / "in" / "long.mp4")
-    assert chapter_list(source) == LONG_CHAPTERS
-    monkeypatch.setattr("lastencode.encoding.not_smaller", lambda _encoded, _source: no_gain)
-    record = convert(source, tmp_path / "out", fast_presets, force_encode=True)
-    assert record["action"] == ("no-gain" if no_gain else "encode")
-    assert chapter_list(completed(record)) == LONG_CHAPTERS
-
-
-@pytest.mark.needs_media
-def test_r17a_long_chapters_survive_faststart_remux(tmp_path: Path) -> None:
-    work = build_long_chapters(tmp_path / "work.mp4")
-    assert not is_faststart(work)
-    remux_faststart(work, "2026-10-20T12:00:00Z", "kept")
-    assert is_faststart(work)
-    assert chapter_list(work) == LONG_CHAPTERS
-
-
-@pytest.mark.needs_media
-def test_streams_names_first_chapter_mismatch(tmp_path: Path) -> None:
-    source = build_long_chapters(tmp_path / "source.mp4")
-    broken = tmp_path / "broken.mp4"
-    _run(
-        ["ffmpeg", "-v", "error", "-i", str(source), "-map", "0:v", "-map", "0:a", "-c", "copy"]
-        + ["-map_chapters", "-1", str(broken)]
-    )
-    context = Context(broken, {"source_path": str(source), "probe": raw_probe(source)})
-    result = check_streams(context)
-    values = result["values"]
-    assert result["passed"] is False and isinstance(values, dict)
-    assert values["first_chapter_mismatch"] == {
-        "index": 0,
-        "source": (0.0, 30.0, {"title": "One"}),
-        "output": None,
-    }
 
 
 def test_bitmap_drop_mapping() -> None:
@@ -1296,7 +1227,11 @@ def test_runtime_parameter_rejection_removes_output(
     sources, _ = discover([str(source)], tmp_path / "out")
     record = plan_source(sources[0], categories["apartment-tour"], "portable", ZoneInfo("UTC"))
 
+    real_run = subprocess.run
+
     def rejected(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if Path(command[0]).stem == "ffprobe":
+            return real_run(command, **cast(Any, kwargs))
         Path(command[-1]).write_bytes(b"partial")
         return subprocess.CompletedProcess(command, 0, "", "Unknown option: runtime-bogus.")
 

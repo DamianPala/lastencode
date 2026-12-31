@@ -10,16 +10,13 @@ from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import BinaryIO
 
+from lastencode.chapters import chapter_arguments, without_chapter_track
 from lastencode.dates import parse_date
 from lastencode.identity import tag_payload
 from lastencode.platform_io import replace_retry, unlink_retry
 from lastencode.probe import light_probe, object_dict, stream_list
 from lastencode.processes import run
 from lastencode.tools import capture
-
-# The mp4 muxer's own movie timescale can reach millions of ticks per second (seen with 44.1 kHz
-# audio); a chapter longer than 2^31 ticks then overflows and corrupts the chapter list.
-CHAPTER_ARGUMENTS = ["-map_chapters", "0", "-movie_timescale", "48000"]
 
 LOCATION_DELETE_OPTIONS = [
     "-GPS:all=",
@@ -505,9 +502,10 @@ def remux_faststart(work: Path, recording_date: str, location: str) -> None:
         str(work),
         "-map",
         "0",
+        *without_chapter_track(stream_list(light_probe(work)["streams"])),
         "-map_metadata",
         "0",
-        *CHAPTER_ARGUMENTS,
+        *chapter_arguments(work),
         "-c",
         "copy",
         "-metadata",

@@ -9,13 +9,18 @@ from pathlib import Path
 from typing import cast
 
 from lastencode.audio import audio_arguments
+from lastencode.chapters import (
+    chapter_arguments,
+    is_chapter_track,
+    rewritten_track,
+    without_chapter_track,
+)
 from lastencode.dates import parse_date
 from lastencode.encoder_check import rejected_options
 from lastencode.errors import MissingTool
 from lastencode.fast_check import TEXT_SUBTITLES, fast_check, publish, verdict
 from lastencode.identity import hash_source, initialize, sha256, verify_source
 from lastencode.metadata import (
-    CHAPTER_ARGUMENTS,
     apply_metadata,
     exiftool_tags,
     format_location_tags,
@@ -30,12 +35,13 @@ MP4_MOV_EXTENSIONS = {".mp4", ".mov", ".m4v"}
 
 
 def stream_arguments(info: dict[str, object]) -> tuple[list[str], list[dict[str, object]]]:
-    args = [*CHAPTER_ARGUMENTS]
+    args: list[str] = []
     dropped: list[dict[str, object]] = []
-    selected = video_stream(info)["index"]
-    for stream in stream_list(info["streams"]):
+    streams = stream_list(info["streams"])
+    kept = (video_stream(info)["index"], rewritten_track(streams))
+    for stream in streams:
         kind, codec = stream.get("codec_type"), stream.get("codec_name")
-        if stream["index"] == selected or kind == "audio":
+        if stream["index"] in kept or kind == "audio":
             continue
         if kind == "subtitle" and codec in TEXT_SUBTITLES:
             args += ["-map", f"0:{stream['index']}"]
@@ -89,7 +95,7 @@ def encoding_command(
     )
     if copying and info.get("video_codec") == "hevc":
         command += ["-tag:v", "hvc1"]
-    command += audio + streams
+    command += audio + streams + chapter_arguments(path)
     video_language = object_dict(video_stream(info).get("tags")).get("language")
     if video_language:
         command += ["-metadata:s:v:0", f"language={video_language}"]
@@ -135,11 +141,11 @@ def remux_no_gain(source: Path, work: Path, record: dict[str, object]) -> str | 
     output_format = "mov" if source.suffix.lower() == ".mov" else "mp4"
     command = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-n"]
     command += ["-noautorotate", "-i", str(source), "-map", "0", "-map_metadata", "0"]
-    record["dropped_streams"] = []
+    command += without_chapter_track(stream_list(object_dict(record["probe"])["streams"]))
     if record["location"] == "stripped":
         command += ["-map", "-0:d", "-map", "-0:t"]
-        record["dropped_streams"] = location_streams(record)
-    command += [*CHAPTER_ARGUMENTS, "-c", "copy", "-movflags", "+faststart"]
+    record["dropped_streams"] = no_gain_dropped(record)
+    command += [*chapter_arguments(source), "-c", "copy", "-movflags", "+faststart"]
     command += colour_arguments(video_stream(object_dict(record["probe"])), preserve_range=True)
     command += ["-metadata", f"creation_time={record['recording_date']}"]
     if record["location"] == "stripped":
@@ -154,19 +160,29 @@ def remux_no_gain(source: Path, work: Path, record: dict[str, object]) -> str | 
     return "\n".join(detail[-12:]) or f"ffmpeg exited {result.returncode}"
 
 
-def location_streams(record: dict[str, object]) -> list[dict[str, object]]:
-    return [
-        {
-            "source_stream_index": stream["index"],
-            "type": stream.get("codec_type"),
-            "codec": stream.get("codec_name"),
-            "codec_tag": stream.get("codec_tag_string"),
-            "tags": object_dict(stream.get("tags")),
-            "reason": "excluded for location stripping",
-        }
-        for stream in stream_list(object_dict(record["probe"])["streams"])
-        if stream.get("codec_type") in ("data", "attachment")
-    ]
+def no_gain_dropped(record: dict[str, object]) -> list[dict[str, object]]:
+    dropped: list[dict[str, object]] = []
+    streams = stream_list(object_dict(record["probe"])["streams"])
+    for stream in streams:
+        if stream["index"] == rewritten_track(streams):
+            continue
+        if record["location"] == "stripped" and stream.get("codec_type") in ("data", "attachment"):
+            reason = "excluded for location stripping"
+        elif is_chapter_track(stream):
+            reason = "an output holds one chapter track"
+        else:
+            continue
+        dropped.append(
+            {
+                "source_stream_index": stream["index"],
+                "type": stream.get("codec_type"),
+                "codec": stream.get("codec_name"),
+                "codec_tag": stream.get("codec_tag_string"),
+                "tags": object_dict(stream.get("tags")),
+                "reason": reason,
+            }
+        )
+    return dropped
 
 
 def byte_copy_requirements(record: dict[str, object]) -> tuple[str | None, bool]:

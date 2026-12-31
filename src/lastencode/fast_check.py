@@ -4,14 +4,13 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from itertools import zip_longest
 from pathlib import Path
 
+from lastencode.chapters import chapter_list, chapter_mismatch
 from lastencode.check_media import (
     TIMESTAMP_TOLERANCE,
     Media,
     dropped_tail_limit,
-    finite,
     frame_values,
     keyframe_values,
     scan,
@@ -27,7 +26,7 @@ from lastencode.metadata import (
     verify_metadata,
 )
 from lastencode.platform_io import replace_retry, same_file_time
-from lastencode.probe import object_dict, stream_list
+from lastencode.probe import object_dict
 from lastencode.processes import run
 
 # Shared by the encode mapper and this independent read-back of its result.
@@ -121,27 +120,6 @@ def check_decode(context: Context) -> dict[str, object]:
     )
 
 
-def chapter_values(media: Media) -> list[tuple[float, float, dict[str, object]]]:
-    return [
-        (finite(c.get("start_time")), finite(c.get("end_time")), object_dict(c.get("tags")))
-        for c in stream_list(media.document.get("chapters"))
-    ]
-
-
-def chapter_mismatch(source: Media, output: Media) -> dict[str, object] | None:
-    pairs = zip_longest(chapter_values(source), chapter_values(output))
-    for index, (original, actual) in enumerate(pairs):
-        if (
-            original is None
-            or actual is None
-            or abs(original[0] - actual[0]) > 0.002
-            or abs(original[1] - actual[1]) > 0.002
-            or original[2] != actual[2]
-        ):
-            return {"index": index, "source": original, "output": actual}
-    return None
-
-
 def check_streams(context: Context) -> dict[str, object]:
     source, output = context.media()
     counts: list[tuple[int, int]] = []
@@ -154,7 +132,9 @@ def check_streams(context: Context) -> dict[str, object]:
         ]
         actual = [s for s in output.streams if s.get("codec_type") == kind]
         counts.append((len(original), len(actual)))
-    mismatch = chapter_mismatch(source, output)
+    chapters = chapter_list(source.document), chapter_list(output.document)
+    source_format = str(object_dict(source.document.get("format")).get("format_name"))
+    mismatch = chapter_mismatch(*chapters, source_format)
     chapters_match = mismatch is None
     return verdict(
         "Streams",
@@ -164,7 +144,7 @@ def check_streams(context: Context) -> dict[str, object]:
         video_index=output.video["index"],
         audio_counts=counts[0],
         subtitle_counts=counts[1],
-        chapter_counts=[len(chapter_values(source)), len(chapter_values(output))],
+        chapter_counts=[len(chapters[0]), len(chapters[1])],
         chapters_match=chapters_match,
         first_chapter_mismatch=mismatch,
     )
