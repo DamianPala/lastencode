@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 
 from lastencode.check_media import (
@@ -127,6 +128,20 @@ def chapter_values(media: Media) -> list[tuple[float, float, dict[str, object]]]
     ]
 
 
+def chapter_mismatch(source: Media, output: Media) -> dict[str, object] | None:
+    pairs = zip_longest(chapter_values(source), chapter_values(output))
+    for index, (original, actual) in enumerate(pairs):
+        if (
+            original is None
+            or actual is None
+            or abs(original[0] - actual[0]) > 0.002
+            or abs(original[1] - actual[1]) > 0.002
+            or original[2] != actual[2]
+        ):
+            return {"index": index, "source": original, "output": actual}
+    return None
+
+
 def check_streams(context: Context) -> dict[str, object]:
     source, output = context.media()
     counts: list[tuple[int, int]] = []
@@ -139,11 +154,8 @@ def check_streams(context: Context) -> dict[str, object]:
         ]
         actual = [s for s in output.streams if s.get("codec_type") == kind]
         counts.append((len(original), len(actual)))
-    original_chapters, actual_chapters = chapter_values(source), chapter_values(output)
-    chapters_match = len(original_chapters) == len(actual_chapters) and all(
-        abs(a[0] - b[0]) <= 0.002 and abs(a[1] - b[1]) <= 0.002 and a[2] == b[2]
-        for a, b in zip(original_chapters, actual_chapters, strict=False)
-    )
+    mismatch = chapter_mismatch(source, output)
+    chapters_match = mismatch is None
     return verdict(
         "Streams",
         all(a == b for a, b in counts) and chapters_match,
@@ -152,8 +164,9 @@ def check_streams(context: Context) -> dict[str, object]:
         video_index=output.video["index"],
         audio_counts=counts[0],
         subtitle_counts=counts[1],
-        chapter_counts=[len(original_chapters), len(actual_chapters)],
+        chapter_counts=[len(chapter_values(source)), len(chapter_values(output))],
         chapters_match=chapters_match,
+        first_chapter_mismatch=mismatch,
     )
 
 

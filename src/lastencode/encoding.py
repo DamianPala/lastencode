@@ -15,6 +15,7 @@ from lastencode.errors import MissingTool
 from lastencode.fast_check import TEXT_SUBTITLES, fast_check, publish, verdict
 from lastencode.identity import hash_source, initialize, sha256, verify_source
 from lastencode.metadata import (
+    CHAPTER_ARGUMENTS,
     apply_metadata,
     exiftool_tags,
     format_location_tags,
@@ -29,7 +30,7 @@ MP4_MOV_EXTENSIONS = {".mp4", ".mov", ".m4v"}
 
 
 def stream_arguments(info: dict[str, object]) -> tuple[list[str], list[dict[str, object]]]:
-    args = ["-map_chapters", "0"]
+    args = [*CHAPTER_ARGUMENTS]
     dropped: list[dict[str, object]] = []
     selected = video_stream(info)["index"]
     for stream in stream_list(info["streams"]):
@@ -138,7 +139,7 @@ def remux_no_gain(source: Path, work: Path, record: dict[str, object]) -> str | 
     if record["location"] == "stripped":
         command += ["-map", "-0:d", "-map", "-0:t"]
         record["dropped_streams"] = location_streams(record)
-    command += ["-map_chapters", "0", "-c", "copy", "-movflags", "+faststart"]
+    command += [*CHAPTER_ARGUMENTS, "-c", "copy", "-movflags", "+faststart"]
     command += colour_arguments(video_stream(object_dict(record["probe"])), preserve_range=True)
     command += ["-metadata", f"creation_time={record['recording_date']}"]
     if record["location"] == "stripped":

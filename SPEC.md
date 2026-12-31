@@ -1,6 +1,6 @@
 # lastencode: spec
 
-Revision 2026-12-30 · code v0.2.2 · format spec-writing 0.7
+Revision 2026-12-31 · code v0.2.2 plus the chapter fix · format spec-writing 0.7
 
 ## Problem
 
@@ -185,7 +185,7 @@ Each rule compares the output with its source after the run.
   - **R15a:** Location is kept unless the preset's location policy says `strip` or the run passes `--strip-location`; every built-in category keeps it. A stripped output carries no GPS in any box exiftool reads (including the 3GPP `loci` box and XMP), a byte search of the file for the source's coordinates finds nothing, and the summary lists each output that still carries GPS (D10).
 - **R16:** The output's file modification time matches the source's within 2 s (D94).
 - **R17:** The audio and video language and the Android capture tags of the source survive in the output.
-  - **R17a:** Every audio stream of the source reaches the output, re-encoded per the preset; text subtitle streams and chapters are kept. Any stream the output cannot keep is named in the manifest and the summary.
+  - **R17a:** Every audio stream of the source reaches the output, re-encoded per the preset; text subtitle streams and chapters are kept, each chapter with its title and with its start and end within 2 ms, for chapters of up to 12 h (D99). Any stream the output cannot keep is named in the manifest and the summary.
 
 ### Fast check
 
@@ -197,7 +197,7 @@ This group applies to every work file.
   |---|---|
   | Probe | ffprobe reads the work file and finds a video stream |
   | Decode | a full decode reports no error |
-  | Streams | video present; as many audio streams as the source; the text subtitle streams and chapters the stream rule (R17a) keeps |
+  | Streams | video present; as many audio streams as the source; the text subtitle streams and chapters the stream rule (R17a) keeps; the first chapter that differs is recorded |
   | Frames | frame count and frame times as the frame rules (R10, R10a, R10b) require |
   | Duration | the file's duration within 0,5 s of the source's; with repeated frames dropped (R10a), the video stream ends no earlier than the start of the last source frame that the dropping rule must keep, given its number of frames that may be dropped in a row (in a source above the cap, R10b: no more than 1 s plus half a capped frame interval before the source's video), and the file may be shorter by that same shortfall when each audio track ends within 0,5 s of the source's (D98) |
   | Keyframes | encoded video only: every keyframe is a random-access point (an IDR frame in HEVC, a key frame in AV1), and no gap in presentation time, including the one from the last keyframe to the end, exceeds the preset's interval by more than 10 % (with repeated frames dropped: by more than 1 s, or the source's own longest frame gap where that is longer) |
@@ -352,6 +352,7 @@ This group applies to every work file.
 | D96 | The tool checks for ffmpeg's zscale filter (R24) | The Colour check (R18) renders frames through zscale, and Homebrew's default ffmpeg build lacks it, so a run would otherwise fail every file. | 2026-10-23 |
 | D97 | The limit on dropped frames comes from the source's own frame times, and the checks allow 2 ms on top (R10a, R18) | A limit counted in frames at the average rate overshot 1 s, so good files failed after a full encode: by 11 µs on 4 of 24 course recordings, by 1 ms at 23,976 fps and by 0,36 s on a variable-rate clip (measured). | 2026-12-30 |
 | D98 | A dropped still ending may shorten the file, by no more than the frames dropped at the end and with every audio track still whole (R18) | A clip without audio that ends on a still picture came out 0,76 s shorter and failed the 0,5 s length rule although its video was complete (measured on a synthetic clip); a limit taken from the longest pause anywhere in the source would let a cut file pass. | 2026-12-30 |
+| D99 | Every MP4 or MOV that `convert` writes with ffmpeg gets a fixed movie timescale of 48000 (R17a) | Left alone, ffmpeg's MP4 writer picked 5 644 800 ticks per second for sources with 44,1 kHz audio; a chapter over about 380 s then overflowed and damaged the list, so 10 of 10 two-hour course recordings failed after a full encode (measured). With 48000 a stream copy of all 10 kept every chapter; a chapter of 12,4 h survives and one of 12,5 h does not (measured on synthetic clips). | 2026-12-31 |
 
 ### Builder decides
 
