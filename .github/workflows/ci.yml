@@ -55,8 +55,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      # One-line inputs if the pinned date expires or BtbN changes its asset naming.
-      BTBN_RELEASE_DATE: '2026-10-12'
+      # Pin a month's last build: BtbN keeps those for two years, other days for 14 builds.
+      BTBN_RELEASE_DATE: '2026-10-31'
       BTBN_LINUX_ASSET: 'ffmpeg-n9.0*-linux64-gpl-9.0.tar.xz'
       BTBN_WINDOWS_ASSET: 'ffmpeg-n9.0*-win64-gpl-9.0.zip'
     steps:
@@ -100,8 +100,8 @@ jobs:
     needs: test-media
     runs-on: ubuntu-latest
     env:
-      # One-line inputs if the pinned date expires or BtbN changes its asset naming.
-      BTBN_RELEASE_DATE: '2026-10-12'
+      # Pin a month's last build: BtbN keeps those for two years, other days for 14 builds.
+      BTBN_RELEASE_DATE: '2026-10-31'
       BTBN_LINUX_ASSET: 'ffmpeg-n9.0*-linux64-gpl-9.0.tar.xz'
       BTBN_WINDOWS_ASSET: 'ffmpeg-n9.0*-win64-gpl-9.0.zip'
     steps:
