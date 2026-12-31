@@ -1,6 +1,6 @@
 # lastencode: spec
 
-Revision 2026-12-31 · code v0.2.2 plus the chapter fix · format spec-writing 0.7
+Revision 2026-12-31 · code v0.2.3 · format spec-writing 0.7
 
 ## Problem
 

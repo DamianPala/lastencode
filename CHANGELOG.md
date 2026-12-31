@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.3] - 2026-12-31
+
+### Fixed
+
+- Recordings with chapters longer than about six minutes, such as Zoom recordings with 44.1 kHz audio, no longer fail the Streams check after a full encode; their chapters arrive intact
+- Sources with untitled chapters no longer fail after a full encode; such a chapter is named `Chapter 2`, after its position
+- MKV and other non-MP4 sources whose chapters overlap or leave gaps no longer fail after a full encode; in the output each chapter lasts until the next one starts
+- A MOV file with chapters that would not shrink is now copied stream by stream; before, that copy failed, and the file failed with it when it had no recording date
+- When a check fails because of chapters, the manifest records the first chapter that differs
+
 ## [0.2.2] - 2026-12-31
 
 ### Fixed
@@ -30,6 +40,7 @@
 - Inputs skip more system folders, in any letter case (`$RECYCLE.BIN`, `System Volume Information`, `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.TemporaryItems`, `.DocumentRevisions-V100`), and never treat a run's `.lastencode.lock` as a source
 - ffmpeg, ffprobe and exiftool are looked up only in the folders listed on `PATH`, never in the current folder
 
+[0.2.3]: https://github.com/DamianPala/lastencode/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/DamianPala/lastencode/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/DamianPala/lastencode/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DamianPala/lastencode/compare/v0.1.0...v0.2.0
